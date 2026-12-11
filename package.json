@@ -1,0 +1,21 @@
+{
+  "name": "arrow-puzzle-procedural-level-generation",
+  "version": "1.0.0",
+  "description": "Procedural level generator for Arrow Puzzle Escape using Reverse Center-Outward DAG Generation, Kahn's Topological Solver, Grid-Invariant Difficulty Evaluator, and Search-Based PCG.",
+  "type": "module",
+  "main": "src/core/levelGenerator.js",
+  "scripts": {
+    "test": "node --test test/solver.test.js test/generator.test.js",
+    "start": "node src/server.js",
+    "generate": "node src/cli.js",
+    "benchmark": "node src/benchmark.js"
+  },
+  "keywords": [
+    "procedural-generation",
+    "arrow-puzzle",
+    "dag",
+    "topological-sort",
+    "level-generator"
+  ],
+  "license": "MIT"
+}
