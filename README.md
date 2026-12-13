@@ -178,10 +178,35 @@ Số liệu thực tế từ lệnh `npm run benchmark`:
 │   ├── index.html                 # Giao diện nhập Rộng (3..60), Cao (3..60), Độ khó (1..10)
 │   ├── style.css                  # Giao diện nền tối & khung cuộn cho lưới lớn
 │   └── app.js                     # Canvas 1:1 (tối thiểu 18px/ô), hiệu ứng trườn & Tự giải
+├── android_ui/
+│   └── ArrowGridView.java             # Custom View Android: xếp lưới nhỏ/lớn, zoom 12x & vẽ mũi tên
+├── android_notification/
+│   ├── NotificationRules.java         # Luật nhắc nhở: last_open_time, isShownToday, né giờ ngủ
+│   ├── NotificationLogQueue.java      # Hàng đợi log offline (arrive/show/click/dismiss) & flush batch
+│   ├── NotificationHelper.java        # Tạo NotificationChannel & gắn click/dismiss intents
+│   ├── LocalReengageReceiver.java     # Cách 1 (Local): hẹn giờ AlarmManager khi thoát app
+│   ├── RemotePushServiceTemplate.java # Cách 2 (Server FCM): đồng bộ lịch & nhận Data FCM
+│   └── test/
+│       └── NotificationSelfTest.java  # Unit test kiểm tra khung giờ yên tĩnh & dời lịch
+├── docs/
+│   └── notification/
+│       ├── README_NOTIFICATION.md     # Tài liệu kỹ thuật, quyền Android 13+ & API payload
+│       ├── TASK_IMPLEMENTATION.md     # Checklist 5 Phase triển khai & test thực tế
+│       └── SERVER_PUSH_DESIGN.md      # Thiết kế Backend (3 bảng SQL, 4 API, 1 Cron Job)
 └── test/
     ├── solver.test.js             # Kiểm thử bộ kiểm tra va chạm & bộ giải
     └── generator.test.js          # Kiểm thử bộ sinh, JSON tối giản & phân tầng độ khó
 ```
+
+---
+
+## Mô-đun Android (UI & Notification)
+
+- **UI Lưới & Zoom (`android_ui/`)**: [ArrowGridView.java](android_ui/ArrowGridView.java) — tự co giãn lưới từ `3×3` đến `60×60`, tỉ lệ thân/đầu thích ứng, pinch-to-zoom tới `12×`, pan giới hạn biên và smart hitbox.
+- **Hệ thống Notification (`android_notification/` & `docs/notification/`)**:
+  - [Tài liệu kỹ thuật & Quyền Android 13+](docs/notification/README_NOTIFICATION.md)
+  - [Checklist Task triển khai từng bước](docs/notification/TASK_IMPLEMENTATION.md)
+  - [Thiết kế Server Push & Định danh không cần đăng nhập](docs/notification/SERVER_PUSH_DESIGN.md)
 
 ---
 
