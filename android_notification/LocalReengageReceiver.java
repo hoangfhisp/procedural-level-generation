@@ -35,20 +35,23 @@ public class LocalReengageReceiver extends BroadcastReceiver {
         String taskType = intent.getStringExtra(EXTRA_TASK_TYPE);
 
         if (ACTION_TRIGGER_REENGAGE.equals(action)) {
-            long minIdleMs = intent.getLongExtra(EXTRA_MIN_IDLE_MS, DELAY_24H_MS - 60_000L);
+            long delayMs = NotificationRules.getDelayMs(context);
+            long minIdleMs = intent.getLongExtra(EXTRA_MIN_IDLE_MS, Math.max(60_000L, delayMs - 60_000L));
             if (!NotificationRules.canShowNow(context, minIdleMs)) {
                 return;
             }
             NotificationHelper.showNotification(
                     context,
                     1001,
-                    campaignId != null ? campaignId : "local_24h",
+                    campaignId != null ? campaignId : "local_reengage",
                     taskType != null ? taskType : "reengage",
-                    "Mũi tên đang chờ bạn!",
-                    "Quay lại giải nốt màn chơi nhé.",
+                    NotificationRules.getTitle(context),
+                    NotificationRules.getBody(context),
                     false,
                     android.R.drawable.ic_dialog_info
             );
+            // Automatically schedule next backed-off reminder in case user ignores this one
+            scheduleOnAppBackground(context);
         } else if (ACTION_NOTI_CLICK.equals(action)) {
             NotificationLogQueue.enqueue(context, NotificationLogQueue.EVENT_CLICK, campaignId, taskType);
             Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
@@ -64,11 +67,12 @@ public class LocalReengageReceiver extends BroadcastReceiver {
     public static void scheduleOnAppBackground(Context context) {
         if (!NotificationRules.isPushEnabled(context)) return;
 
-        long triggerAt = NotificationRules.adjustForQuietHours(System.currentTimeMillis() + DELAY_24H_MS);
+        long delayMs = NotificationRules.getEffectiveDelayMs(context);
+        long triggerAt = NotificationRules.adjustForQuietHours(context, System.currentTimeMillis() + delayMs);
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
 
-        PendingIntent pi = buildSchedulePi(context, "local_24h", "reengage", DELAY_24H_MS - 60_000L);
+        PendingIntent pi = buildSchedulePi(context, "local_reengage", "reengage", Math.max(60_000L, delayMs - 60_000L));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
         } else {
@@ -79,7 +83,8 @@ public class LocalReengageReceiver extends BroadcastReceiver {
     public static void cancelAll(Context context) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        am.cancel(buildSchedulePi(context, "local_24h", "reengage", DELAY_24H_MS - 60_000L));
+        long delayMs = NotificationRules.getEffectiveDelayMs(context);
+        am.cancel(buildSchedulePi(context, "local_reengage", "reengage", Math.max(60_000L, delayMs - 60_000L)));
     }
 
     private static PendingIntent buildSchedulePi(

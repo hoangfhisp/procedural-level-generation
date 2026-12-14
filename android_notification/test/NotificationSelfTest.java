@@ -16,6 +16,8 @@ public final class NotificationSelfTest {
         testAdjustForQuietHoursLateNight();
         testAdjustForQuietHoursEarlyMorning();
         testAdjustForQuietHoursDaytime();
+        testCustomQuietHoursFromRemoteConfig();
+        testAntiFatigueBackoff();
 
         System.out.println("========================================");
         System.out.println("NotificationSelfTest: " + passed + " passed, " + failed + " failed.");
@@ -50,6 +52,25 @@ public final class NotificationSelfTest {
         long input = timeAt(2026, 12, 13, 14, 15);
         long adjusted = NotificationRules.adjustForQuietHours(input);
         assertEquals("14:15 should remain unchanged", input, adjusted);
+    }
+
+    private static void testCustomQuietHoursFromRemoteConfig() {
+        // Custom quiet hours: 23:00 - 07:00 -> wake at 08:00
+        assertFalse("22:30 not quiet in 23-07", NotificationRules.isInQuietHours(timeAt(2026, 12, 13, 22, 30), 23, 7));
+        assertTrue("23:15 quiet in 23-07", NotificationRules.isInQuietHours(timeAt(2026, 12, 13, 23, 15), 23, 7));
+
+        long late = timeAt(2026, 12, 13, 23, 45);
+        long expectedWake = timeAt(2026, 12, 14, 8, 0);
+        assertEquals("23:45 in 23-07 shifts to 08:00 next day", expectedWake,
+                NotificationRules.adjustForQuietHours(late, 23, 7));
+    }
+
+    private static void testAntiFatigueBackoff() {
+        assertEquals("0 unclicked -> 24h", 24L, NotificationRules.computeBackoffDelayHours(24, 0));
+        assertEquals("1 unclicked -> 48h", 48L, NotificationRules.computeBackoffDelayHours(24, 1));
+        assertEquals("2 unclicked -> 48h", 48L, NotificationRules.computeBackoffDelayHours(24, 2));
+        assertEquals("3 unclicked -> 120h", 120L, NotificationRules.computeBackoffDelayHours(24, 3));
+        assertEquals("5 unclicked -> 120h", 120L, NotificationRules.computeBackoffDelayHours(24, 5));
     }
 
     private static long timeAt(int year, int month1Based, int day, int hour, int minute) {

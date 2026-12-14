@@ -10,6 +10,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Calendar;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,11 +42,17 @@ public final class NotificationLogQueue {
                     .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
             JSONArray arr = new JSONArray(sp.getString(KEY_QUEUE, "[]"));
 
+            long now = System.currentTimeMillis();
+            int tzOffsetMin = TimeZone.getDefault().getOffset(now) / 60000;
+            int localHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+
             JSONObject item = new JSONObject();
             item.put("event", eventType);
             item.put("campaign_id", campaignId != null ? campaignId : "");
             item.put("task_type", taskType != null ? taskType : "");
-            item.put("ts", System.currentTimeMillis());
+            item.put("ts", now);
+            item.put("tz_offset_min", tzOffsetMin);
+            item.put("local_hour", localHour);
             arr.put(item);
 
             // Keep bounded queue size
@@ -85,7 +93,9 @@ public final class NotificationLogQueue {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
 
-                byte[] body = ("{\"events\":" + payload + "}").getBytes(StandardCharsets.UTF_8);
+                byte[] body = ("{\"batch_id\":\"" + java.util.UUID.randomUUID().toString()
+                        + "\",\"distinctId\":\"" + NotificationRules.getOrCreateDistinctId(appCtx)
+                        + "\",\"events\":" + payload + "}").getBytes(StandardCharsets.UTF_8);
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(body);
                 }

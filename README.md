@@ -181,13 +181,15 @@ Số liệu thực tế từ lệnh `npm run benchmark`:
 ├── android_ui/
 │   └── ArrowGridView.java             # Custom View Android: xếp lưới nhỏ/lớn, zoom 12x & vẽ mũi tên
 ├── android_notification/
-│   ├── NotificationRules.java         # Luật nhắc nhở: last_open_time, isShownToday, né giờ ngủ
-│   ├── NotificationLogQueue.java      # Hàng đợi log offline (arrive/show/click/dismiss) & flush batch
-│   ├── NotificationHelper.java        # Tạo NotificationChannel & gắn click/dismiss intents
-│   ├── LocalReengageReceiver.java     # Cách 1 (Local): hẹn giờ AlarmManager khi thoát app
-│   ├── RemotePushServiceTemplate.java # Cách 2 (Server FCM): đồng bộ lịch & nhận Data FCM
+│   ├── NotificationRules.java         # Luật nhắc nhở: distinctId, Anti-Fatigue, né giờ ngủ & config
+│   ├── NotificationLogQueue.java      # Hàng đợi log offline (batch_id, tz_offset_min, local_hour)
+│   ├── NotificationHelper.java        # Xin quyền Android 13+, NotificationChannel & click/dismiss
+│   ├── LocalReengageReceiver.java     # Cách 1 (Local): hẹn giờ AlarmManager & tự giãn tần suất
+│   ├── BootCompletedReceiver.java     # Khôi phục lịch nhắc sau khi khởi động lại máy
+│   ├── NotiConfigFetcher.java         # Tải cấu hình động (title/body/delay/giờ ngủ) từ Server
+│   ├── RemotePushServiceTemplate.java # (Tùy chọn tương lai) Cách 2: Server-Scheduled FCM
 │   └── test/
-│       └── NotificationSelfTest.java  # Unit test kiểm tra khung giờ yên tĩnh & dời lịch
+│       └── NotificationSelfTest.java  # Unit test khung giờ yên tĩnh & Anti-Fatigue backoff
 ├── docs/
 │   └── notification/
 │       ├── README_NOTIFICATION.md     # Tài liệu kỹ thuật, quyền Android 13+ & API payload

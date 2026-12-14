@@ -1,122 +1,126 @@
-# Kiến Trúc & Tài Liệu Kỹ Thuật Notification (Theo GoGo! Blast)
+# Kiến Trúc & Tài Liệu Kỹ Thuật Notification (Không Dùng Firebase)
 
-Tài liệu này mô tả đầy đủ kiến trúc thông báo nhắc người dùng quay lại game (Re-engagement) được rút ra từ việc phân tích `com.center.push.*` của GoGo! Blast, gồm **2 giai đoạn triển khai**:
-- **Cách 1 (Local Notification)**: Chạy hoàn toàn trên máy bằng `AlarmManager` + `BroadcastReceiver`, không cần server.
-- **Cách 2 (Server-Scheduled FCM)**: Đồng bộ lịch lên Backend, đến giờ Backend bắn Data FCM về máy (đúng mô hình GoGo! Blast đang dùng).
-
----
-
-## 1. Thành phần trong thư mục `notification_template`
-
-| File | Vai trò | Đối chiếu bên GoGo! Blast |
-| :--- | :--- | :--- |
-| `NotificationRules.java` | Lưu `last_open_time`, chống bắn trùng trong ngày (`isShownToday`), né giờ ngủ `22:00–08:00` (dời sang `09:00`). | `PushRuleParse`, `BasePushPlan` |
-| `NotificationLogQueue.java` | Hàng đợi log offline (`arrive`, `show`, `click`, `dismiss`) lưu JSON vào `SharedPreferences`, đẩy batch khi có mạng. | `PushReportHelper`, `ThinkingData` |
-| `NotificationHelper.java` | Tạo `NotificationChannel` (mặc định & ưu tiên cao) và gắn `contentIntent` / `deleteIntent`. | `MyFirebaseMessagingService.sendNotification` |
-| `LocalReengageReceiver.java` | Lập lịch & nhận sự kiện nhắc ở máy (`AlarmManager`), xử lý Click & Dismiss. | `PushDispatchHelper`, `NotificationDeletedReceiver` |
-| `RemotePushServiceTemplate.java` | Nhận Data FCM từ server, lọc tin rác/tracking, đồng bộ lịch `sendPlanToServer`. | `PushNetworkHelper`, `MyFirebaseMessagingService` |
-| `NotificationSelfTest.java` | Unit test kiểm tra logic khung giờ yên tĩnh & dời lịch. | — |
+Tài liệu này mô tả kiến trúc thông báo nhắc người dùng quay lại game (Re-engagement) **không phụ thuộc Firebase**, tối ưu cho dự án Android độc lập:
+- **Hẹn giờ & hiển thị tại máy (Local)**: `LocalReengageReceiver` + `BootCompletedReceiver` (hoặc nâng cấp lên `WorkManager` khi thêm Jetpack Work).
+- **Cấu hình động từ xa (Remote Config)**: `NotiConfigFetcher` tải câu chữ, độ trễ và khung giờ ngủ từ Server khi mở app.
+- **Đo lường tối ưu (Offline Log Batch)**: `NotificationLogQueue` lưu tạm `show` / `click` / `dismiss` ở máy và gửi batch kèm `batch_id` lên Server cộng dồn.
 
 ---
 
-## 2. Quyền & Cấu hình `AndroidManifest.xml`
+## 1. Thành phần trong `notification_template`
 
-### Quyền cần khai báo (ngoài thẻ `<application>`)
+| File | Vai trò |
+| :--- | :--- |
+| `NotificationRules.java` | Sinh `distinctId` (UUID không cần đăng nhập), lưu `last_open_time`, chống trùng trong ngày (`isShownToday`), né giờ ngủ và lưu cấu hình từ Server. |
+| `NotificationLogQueue.java` | Hàng đợi log offline (`show`, `click`, `dismiss`) lưu JSON vào `SharedPreferences`, gửi batch kèm `batch_id` & `distinctId` lên Server. |
+| `NotificationHelper.java` | Tạo `NotificationChannel` (mặc định & ưu tiên cao) và gắn `contentIntent` / `deleteIntent`. |
+| `LocalReengageReceiver.java` | Đặt lịch khi thoát app (`onStop`), hủy lịch khi vào app (`onStart`), đọc cấu hình động từ `NotificationRules`. |
+| `BootCompletedReceiver.java` | Tự động đặt lại lịch nhắc sau khi người dùng khởi động lại điện thoại hoặc cập nhật app. |
+| `NotiConfigFetcher.java` | Gọi `GET /v1/noti-config` bất đồng bộ khi mở app để cập nhật nội dung và thời gian nhắc. |
+| `NotificationSelfTest.java` | Unit test kiểm tra khung giờ ngủ mặc định & tùy chỉnh. |
+| `RemotePushServiceTemplate.java` | *(Tùy chọn mở rộng tương lai)* Template nếu sau này muốn tích hợp thêm FCM. |
+
+---
+
+## 2. Quyền & Khai báo `AndroidManifest.xml`
+
 ```xml
-<!-- Bắt buộc từ Android 13 (API 33+) để hiện thông báo -->
+<!-- Ngoài thẻ <application> -->
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-<!-- Khôi phục lại lịch nhắc nếu user tắt/khởi động lại điện thoại (Cách 1) -->
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-<!-- Cần cho Cách 2 và flush log lên server -->
 <uses-permission android:name="android.permission.INTERNET" />
 ```
 
-### Khai báo Receiver & Service (bên trong `<application>`)
 ```xml
-<!-- Cách 1: Receiver nhận lịch nhắc + bắt Click/Dismiss -->
+<!-- Bên trong thẻ <application> -->
 <receiver
     android:name=".notification.LocalReengageReceiver"
     android:exported="false" />
 
-<!-- Cách 2: Chỉ thêm khi tích hợp Firebase Messaging -->
-<service
-    android:name=".notification.MyFcmService"
+<receiver
+    android:name=".notification.BootCompletedReceiver"
     android:exported="false">
     <intent-filter>
-        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
     </intent-filter>
-</service>
+</receiver>
 ```
 
 ---
 
-## 3. Xin quyền `POST_NOTIFICATIONS` trên Android 13+ (API 33+)
-Từ Android 13 trở lên, app **bắt buộc** phải xin quyền runtime thì thông báo mới hiện được (nếu không xin, hệ thống âm thầm chặn). Gọi đoạn này ở `Activity.onCreate()` (hoặc sau khi user chơi xong màn 1 để tỷ lệ đồng ý cao hơn):
+## 3. Tích hợp vào `Activity` chính
 
 ```java
-if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-        requestPermissions(
-                new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
-                1001
-        );
-    }
+@Override
+protected void onStart() {
+    super.onStart();
+    NotificationRules.recordAppOpen(this);
+    LocalReengageReceiver.cancelAll(this);
+    NotiConfigFetcher.fetchAsync(this, "https://api.yourserver.com/v1/noti-config");
+    NotificationLogQueue.flushAsync(this, "https://api.yourserver.com/v1/noti-logs");
+}
+
+@Override
+protected void onStop() {
+    super.onStop();
+    LocalReengageReceiver.scheduleOnAppBackground(this);
 }
 ```
 
+### Xin quyền `POST_NOTIFICATIONS` trên Android 13+ (API 33+)
+Đã có sẵn hàm trong `NotificationHelper`:
+```java
+// Gọi trong Activity.onCreate() hoặc sau khi user hoàn thành màn 1:
+NotificationHelper.requestNotificationPermissionIfNeeded(this, 1001);
+
+// Nếu user từng từ chối và muốn bật lại trong màn Settings:
+// NotificationHelper.openNotificationSettings(this);
+```
+
 ---
 
-## 4. Hợp đồng API Backend (Dành cho Log & Cách 2)
+## 4. Nâng cấp lên `WorkManager` (Khuyên dùng cho bản Production)
+Khi bạn thêm `implementation("androidx.work:work-runtime:2.9.0")` vào `app/build.gradle.kts`, có thể thay `AlarmManager` bằng `WorkManager` để tự sống sót qua reboot và thân thiện pin (Doze Mode):
 
-### A. API nhận Log (`NotificationLogQueue.flushAsync`)
-- **Method**: `POST https://api.yourserver.com/v1/noti-logs`
-- **Body JSON**:
+```java
+// Trong onStop():
+OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(ReengageWorker.class)
+        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+        .addTag("reengage")
+        .build();
+WorkManager.getInstance(this).enqueueUniqueWork("reengage_job", ExistingWorkPolicy.REPLACE, req);
+
+// Trong onStart():
+WorkManager.getInstance(this).cancelUniqueWork("reengage_job");
+```
+
+---
+
+## 5. Hợp đồng API Backend (Không dùng Firebase)
+
+### A. `GET /v1/noti-config?distinctId=...&lang=vi`
+- **Response (`200 OK`)**:
   ```json
   {
+    "delayHours": 24,
+    "quietStartHour": 22,
+    "quietEndHour": 8,
+    "title": "Mũi tên đang chờ bạn!",
+    "body": "Quay lại giải nốt màn chơi nhé."
+  }
+  ```
+
+### B. `POST /v1/noti-logs`
+- **Request**:
+  ```json
+  {
+    "batch_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "distinctId": "550e8400-e29b-41d4-a716-446655440000",
     "events": [
-      {
-        "event": "show",
-        "campaign_id": "local_24h",
-        "task_type": "reengage",
-        "ts": 1797168000000
-      },
-      {
-        "event": "click",
-        "campaign_id": "local_24h",
-        "task_type": "reengage",
-        "ts": 1797168500000
-      }
+      { "event": "show", "campaign_id": "local_reengage", "task_type": "reengage", "ts": 1797168000000, "tz_offset_min": 420, "local_hour": 20 },
+      { "event": "click", "campaign_id": "local_reengage", "task_type": "reengage", "ts": 1797168500000, "tz_offset_min": 420, "local_hour": 20 }
     ]
   }
   ```
-- **Response**: HTTP `200..299` → Client tự xóa hàng đợi đã gửi thành công.
-
-### B. API đăng ký lịch Push (`RemotePushServiceTemplate.sendPlanToServer`)
-- **Method**: `POST https://api.yourserver.com/v1/push-plan`
-- **Body JSON**:
-  ```json
-  {
-    "distinctId": "user_12345",
-    "fcmToken": "fcm_device_token_...",
-    "pushPlan": [
-      {
-        "taskType": "reengage_24h",
-        "startTime": 1797254400000,
-        "pushStrategy": "level_stuck_hint"
-      }
-    ]
-  }
-  ```
-- **Data Payload Server bắn về qua FCM** (Firebase Admin SDK `data` map — **không** dùng trường `notification` để `onMessageReceived` luôn chạy kể cả khi app đóng):
-  ```json
-  {
-    "opewaynum": "level_stuck_hint",
-    "taskType": "reengage_24h",
-    "title": "Màn 12 đang chờ bạn!",
-    "body": "Vào nhận thêm 1 lượt Gợi ý miễn phí nhé.",
-    "highImportance": "1"
-  }
-  ```
+- **Response**: `202 Accepted` (hoặc `200 OK`) → Client xóa hàng đợi local.
